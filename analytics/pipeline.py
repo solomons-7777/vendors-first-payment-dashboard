@@ -2,7 +2,7 @@
 Analytics engine for the Government Payment Analytics Portal.
 
 This is a refactor of the interns' Week2.py (risk model) so it can run
-in-memory inside the Streamlit app instead of as a standalone script that
+in-memory behind the FastAPI backend instead of as a standalone script that
 reads/writes local files. The approach is Week2's: a RandomForest
 late-payment classifier on the same six features, feature importance, and
 vendor/county/agency/program rollups.
@@ -26,7 +26,7 @@ It also fixes the schema mismatch between Week2.py's output and Week3.py's
 expected input: Week2 produced snake_case columns (Processing_Lag,
 Risk_Percentile, ...) but Week3 expected human-readable columns with units
 (e.g. "Processing Lag (d)"). build_dashboard_workbook() below produces
-sheets in the exact shape the dashboard (app.py) expects.
+sheets in the exact shape the dashboard (frontend-ap-site) expects.
 """
 
 from __future__ import annotations
@@ -137,7 +137,7 @@ def build_dashboard_workbook(file_like) -> dict:
 
     The first four keys are the sheet names Week3.py read, in the shapes it
     expected. "Program Risk" and "Vendor Targeting" are Week2 rollups that
-    Week3 had no tab for; app.py now shows them. Note that "Agency & Program
+    Week3 had no tab for; the dashboard now shows them. Note that "Agency & Program
     Risk" keeps its Week3 name but holds agency rows only -- the program
     rows live under "Program Risk".
     """
@@ -151,7 +151,7 @@ def build_dashboard_workbook(file_like) -> dict:
         risk_df["Obligation"] * (cost_of_capital / 365) * risk_df["Processing_Lag"]
     )
 
-    # ---- "Invoice Risk Rankings" sheet: rename to the labels app.py's UI uses
+    # ---- "Invoice Risk Rankings" sheet: rename to the labels the dashboard uses
     risk_sheet = risk_df.rename(columns={
         "Awarding_Agency": "Awarding Agency",
         "CFDA_Program": "CFDA Program",

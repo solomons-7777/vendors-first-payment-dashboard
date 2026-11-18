@@ -70,3 +70,53 @@ export interface Workbook {
   "Vendor Targeting": VendorTargetingRow[];
   _metrics: Metrics;
 }
+
+// ---- Identity and access (from the FastAPI /api/me and /api/admin/users)
+
+export type Role = "admin" | "finance" | "executive";
+export type MembershipStatus = "invited" | "active" | "deactivated";
+
+export const ROLE_LABELS: Record<Role, string> = {
+  admin: "Administrator",
+  finance: "Finance / AP Staff",
+  executive: "Executive",
+};
+
+export interface Permissions {
+  upload_data: boolean;
+  view_details: boolean;
+  manage_users: boolean;
+}
+
+export interface Me {
+  id: string;
+  email: string;
+  display_name: string | null;
+  role: Role;
+  jurisdiction: { id: string; name: string };
+  permissions: Permissions;
+}
+
+export interface UserRecord {
+  id: string;
+  email: string;
+  display_name: string | null;
+  role: Role;
+  status: MembershipStatus;
+  invited_at: string;
+  invitation_expires_at: string | null;
+  accepted_at: string | null;
+  last_sign_in_at: string | null;
+  deactivated_at: string | null;
+  is_self: boolean;
+}
+
+export interface Invitation {
+  user: UserRecord;
+  invitation_url: string;
+}
+
+export interface UserUpdateResult {
+  user: UserRecord;
+  warnings: string[];
+}

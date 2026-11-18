@@ -1,53 +1,108 @@
-# Government Payment Analytics Portal (MVP demo)
+# Government Payment Analytics Portal
 
-Working demo built from the intern team's Week 2/3 output (`original_intern_code/`)
-per Solomon's SRS (`original_intern_code/Government_Payment_Analytics_Portal_MVP_SRS.pdf`).
+Multi-jurisdiction AP analytics portal: a Next.js frontend (`frontend-ap-site/`),
+a FastAPI backend (`backend/`), PostgreSQL, and Auth0 for sign-in. The risk
+model is the intern team's Week 2/3 work (`original_intern_code/`), refactored
+into `analytics/pipeline.py`.
 
-**Taking this over? Read [HANDOFF.md](HANDOFF.md) first.** It covers how to run
-it, what needs transferring out of personal accounts, the known traps, and the
-decisions still open.
+**Taking this over?** [HANDOFF.md](HANDOFF.md) covers the account transfers and
+model traps. Its run instructions describe the removed Streamlit build; use
+this README for those.
 
-## Run it
+## How access works
+
+* **Sign-in** happens on Auth0's hosted page: email and password, password
+  reset, and MFA. There is no public sign-up; users arrive by invitation.
+* **Each user belongs to exactly one jurisdiction** and has one role:
+
+  | Role | Upload data | Detailed records | Dashboards | Manage users |
+  |---|---|---|---|---|
+  | Administrator | yes | yes | yes | yes |
+  | Finance / AP Staff | yes | yes | yes | no |
+  | Executive | no | no | yes (summaries) | no |
+
+* **The backend decides.** The browser talks only to Next.js; `/api/*` is
+  proxied to FastAPI with the user's access token, which the browser never
+  sees. FastAPI verifies the token against Auth0, loads the user's
+  jurisdiction and role from the database, and refuses anything else. The
+  frontend never sends a jurisdiction ID.
+* **Isolation has two layers:** every query filters by the user's
+  jurisdiction, and PostgreSQL row-level security limits the API's database
+  role to that jurisdiction for the current transaction.
+* **Onboarding:** a Vendors First operator creates a jurisdiction (pending),
+  confirms it, and invites its first Administrator with `backend/cli.py`. That
+  Administrator invites everyone else from the **Users** page. The system
+  refuses to deactivate or downgrade the last active Administrator.
+* **Audit:** sign-ins, refusals, invitations, role changes, deactivations, and
+  uploads are recorded in `audit_events` (append-only for the API).
+
+## Run it locally
+
+Prerequisites: Python 3.11+, Node 20+, PostgreSQL 15+ (`brew install
+postgresql@17 && brew services start postgresql@17`), and an Auth0 tenant set
+up per [docs/auth0-setup.md](docs/auth0-setup.md).
 
 ```bash
-pip install -r requirements.txt
-streamlit run app.py
+# Backend (from the repository root)
+python3 -m venv .venv
+.venv/bin/pip install -r backend/requirements-dev.txt
+backend/scripts/init_local_db.sh            # creates databases, roles, backend/.env
+# fill in the AUTH0_* values in backend/.env
+.venv/bin/alembic -c backend/alembic.ini upgrade head
+.venv/bin/uvicorn backend.main:app --reload --port 8000
 ```
 
-Log in with `demo@vendorsfirst.club` / `demo123` (shown on the login screen),
-then go to **Upload Dataset** and upload `data/sample_raw_dataset.xlsx` to see
-the full flow, or upload a real dataset in the same shape.
+```bash
+# Frontend
+cd frontend-ap-site
+npm install
+cp .env.local.example .env.local            # fill in the Auth0 values
+npm run dev
+```
 
-## Deploy it
+Then create your jurisdiction and first Administrator:
 
-The app runs on Streamlit Community Cloud as-is:
+```bash
+.venv/bin/python -m backend.cli create-jurisdiction "Example County"
+.venv/bin/python -m backend.cli activate-jurisdiction <id> --admin-email you@example.gov
+```
 
-1. Push this repo to GitHub.
-2. At [share.streamlit.io](https://share.streamlit.io), pick the repo, branch
-   `main`, and `app.py` as the entrypoint.
-3. **Before sharing the URL**, open *Settings -> Secrets* on the deployed app
-   and paste real credentials:
+Open the printed invitation link, set a password, and sign in at
+http://localhost:3000. Upload `data/sample_raw_dataset.xlsx` to see the
+dashboard.
 
-   ```toml
-   [credentials]
-   "you@vendorsfirst.club" = "a-real-password"
-   ```
+> **iCloud note:** if the project lives in an iCloud-synced folder (Desktop or
+> Documents with "Desktop & Documents Folders" on), macOS may offload
+> `node_modules` and `.venv`, which makes everything very slow. Keep the
+> project outside iCloud, or name the virtualenv folder `.venv.nosync` and
+> symlink `.venv` to it.
 
-Step 3 is not optional. With no secrets set, the app falls back to the demo
-account and says so on the login screen, so a public URL is an open door.
-`analytics/auth.py` is still a plaintext credential check either way - it
-gates a demo, it is not real auth. See "Known gaps".
+## Tests
 
-## What this is
+```bash
+.venv/bin/pytest
+```
 
-* **Login page** - session-based email/password gate (`analytics/auth.py`).
-* **Dashboard Home** - KPI cards (transactions, avg lag, avg risk, obligations, penalty).
-* **Upload Dataset** - upload an Excel file; it runs the risk model live and
-  populates the dashboard (`analytics/pipeline.py`).
-* **Analytics Dashboard** - the interns' 5 tabs (Executive Summary, County
-  Performance, High Risk Transactions, Feature Importance, Working Capital
-  Impact), reusing their charts and calculations, plus a 6th **Vendor
-  Targeting** tab (see below).
+The tests use the `vendors_first_test` database (they recreate its tables)
+and locally signed tokens, so they need PostgreSQL but not Auth0. They cover
+401 vs 403, all three roles across two jurisdictions, cross-jurisdiction
+attempts through the API and directly against row-level security,
+invitations, deactivation, and the last-Administrator rule.
+
+## Deploying
+
+Everything is configured through environment variables (`backend/.env.example`,
+`frontend-ap-site/.env.local.example`), so a cloud deployment needs:
+
+* HTTPS for every external URL.
+* A managed PostgreSQL with two roles: an owner for migrations and the
+  platform CLI, and a non-owner, non-`BYPASSRLS` role for the API
+  (`backend/scripts/init_local_db.sh` shows the grants). Run
+  `alembic upgrade head` as the owner.
+* Secrets (database URLs, Auth0 client secrets, `AUTH0_SECRET`) in the host's
+  secret store, never in the repository.
+* The backend reachable only from the Next.js server, not from the internet.
+* Auth0 callback and logout URLs updated to the deployed domain.
 
 ## What changed vs. the interns' original code, and why
 
@@ -67,8 +122,8 @@ connected:
 classifier, same six features, same four rollups) refactored to run in-memory
 and output the sheet shapes Week3's tabs expect, so **Upload Dataset ->
 Analytics Dashboard** is a real, working pipeline instead of two disconnected
-scripts. Everything in `app.py`'s Analytics Dashboard tab is otherwise a
-direct port of `Week3.py`.
+scripts. The dashboard tabs were first ported from `Week3.py` in Streamlit and have
+since been rebuilt in Next.js.
 
 Where the port deviates from Week2, and why:
 
@@ -90,16 +145,20 @@ Where the port deviates from Week2, and why:
   agency rollup. The workbook key `"Agency & Program Risk"` keeps its Week3
   name but holds agency rows only; program rows are under `"Program Risk"`.
 
-## Known gaps / not done (see SRS section 8, "Out of Scope")
+## Known gaps / not done
 
-* **Tech stack**: the SRS asks for React/Next.js/Tailwind + FastAPI. This is
-  Streamlit, matching what the interns actually built. Rebuilding the same
-  functionality in that stack is real project work (auth, an API layer, chart
-  parity, deployment) - realistically days, not the ~1-2 days available before
-  Wed/Thu. Recommend treating that rebuild as Phase 2, and using this as the
-  Phase 1 / demo deliverable.
-* **Auth**: `analytics/auth.py` is a single hardcoded demo credential, not a
-  real user store. Fine for a demo, not for anything beyond it.
+* **Sign-in and access (first release limits):**
+  * MFA is configured in Auth0, not in code. Auth0's pricing page lists MFA
+    from the paid Essentials plan; it must be on for every account before the
+    external pilot. See [docs/auth0-setup.md](docs/auth0-setup.md).
+  * Wrong-password and failed-MFA attempts are logged by Auth0 (*Monitoring →
+    Logs*), not in `audit_events`, which records the refusals the backend makes.
+  * The app does not send email. Invitation links are shown to the
+    Administrator to forward; password-reset email needs a real email
+    provider in Auth0 before the pilot.
+  * After deactivation, the user's portal cookie remains until it expires,
+    but every API call is refused immediately and Auth0 blocks new sign-ins.
+  * No audit search screen yet; query `audit_events` directly.
 * **Data**: `data/sample_raw_dataset.xlsx` is synthetic (random values), not
   the interns' real `Invoice_Late_Payment_Analysis_REAL.xlsx` (shared via
   OneDrive links in Tayveon's email, not as an attachment, so it isn't in this
@@ -131,10 +190,7 @@ Where the port deviates from Week2, and why:
 * **Uploads are matched by column position, not name.** `load_raw_sheet`
   checks the column count and then renames by order, so a file with the right
   number of columns in a different order is silently mislabeled rather than
-  rejected. Fine for the fixed template; fix before accepting files from
-  jurisdictions.
-* **The "Top 25" table shows model internals.** `app.py` filters columns for
-  the main risk table but passes `top_risk.head(25)` unfiltered, so
-  `Late_Payment`, `Predicted_Risk`, and `Risk_Rank` are visible. Harmless in
-  Week3, where those columns didn't exist; worth a column filter now.
+  rejected. Fixed by the next phase (Data Upload and Management proposal),
+  which also stores uploads per jurisdiction. Until then, upload results live
+  only in the uploader's browser tab, so Executives see an empty dashboard.
 * **Report export**: SRS marks this optional; not built.
