@@ -1,10 +1,13 @@
 import type {
+  DashboardResponse,
   Invitation,
   Me,
   Role,
+  UploadDetail,
+  UploadRequirements,
+  UploadSummary,
   UserRecord,
   UserUpdateResult,
-  Workbook,
 } from "./types";
 
 // All calls are same-origin: /api/* is the Next.js proxy, which attaches the
@@ -70,11 +73,32 @@ function json(method: string, body: unknown): RequestInit {
 
 export const getMe = () => request<Me>("/api/me");
 
-export function uploadWorkbook(file: File): Promise<Workbook> {
+export const getDashboard = () => request<DashboardResponse>("/api/dashboard");
+
+export const getUploadRequirements = () =>
+  request<UploadRequirements>("/api/uploads/requirements");
+
+export function createUpload(file: File): Promise<UploadDetail> {
   const formData = new FormData();
   formData.append("file", file);
-  return request<Workbook>("/api/upload", { method: "POST", body: formData });
+  return request<UploadDetail>("/api/uploads", { method: "POST", body: formData });
 }
+
+export const listUploads = (includeArchived = false) =>
+  request<UploadSummary[]>(`/api/uploads${includeArchived ? "?include_archived=true" : ""}`);
+
+export const getUploadResult = (id: string) =>
+  request<DashboardResponse>(`/api/uploads/${encodeURIComponent(id)}/result`);
+
+export const archiveUpload = (id: string) =>
+  request<UploadDetail>(`/api/uploads/${encodeURIComponent(id)}/archive`, { method: "POST" });
+
+/** Download links are plain same-origin GETs through the proxy. */
+export const uploadFileUrls = (id: string) => ({
+  source: `/api/uploads/${encodeURIComponent(id)}/source`,
+  errors: `/api/uploads/${encodeURIComponent(id)}/errors`,
+});
+export const TEMPLATE_URL = "/api/uploads/template";
 
 export const listUsers = () => request<UserRecord[]>("/api/admin/users");
 

@@ -81,7 +81,10 @@ async function forward(
     );
   }
 
-  const responseHeaders = new Headers({ "cache-control": "no-store" });
+  const responseHeaders = new Headers({
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+  });
   for (const name of FORWARDED_RESPONSE_HEADERS) {
     const value = upstream.headers.get(name);
     if (value) responseHeaders.set(name, value);

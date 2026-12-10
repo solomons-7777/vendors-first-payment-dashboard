@@ -42,8 +42,7 @@ export default async function SignInPage({
               <div className="flex items-start gap-2 rounded-md bg-status-good-soft px-3 py-2.5 text-sm text-text-secondary">
                 <CircleCheck size={16} className="mt-0.5 shrink-0 text-status-good" />
                 <span>
-                  Your password is set. Sign in to finish setting up multi-factor
-                  authentication.
+                  Your password is set. Sign in with your email and new password.
                 </span>
               </div>
             )}

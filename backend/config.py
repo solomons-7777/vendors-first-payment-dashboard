@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+
 try:
     from dotenv import load_dotenv
 
@@ -51,6 +53,10 @@ class Settings:
     app_base_url: str
     invitation_ttl_seconds: int
 
+    # Directory for uploaded files when no object storage is configured
+    # (local development). See backend/storage.py.
+    storage_local_dir: str
+
     @property
     def auth0_issuer(self) -> str:
         return f"https://{self.auth0_domain}/"
@@ -75,4 +81,7 @@ def get_settings() -> Settings:
         ),
         app_base_url=os.environ.get("APP_BASE_URL", "http://localhost:3000").rstrip("/"),
         invitation_ttl_seconds=int(os.environ.get("INVITATION_TTL_SECONDS", str(7 * 24 * 3600))),
+        # ".nosync" keeps iCloud Drive from syncing or evicting the files.
+        storage_local_dir=os.environ.get("STORAGE_LOCAL_DIR", "").strip()
+        or str(_REPO_ROOT / "storage.nosync"),
     )

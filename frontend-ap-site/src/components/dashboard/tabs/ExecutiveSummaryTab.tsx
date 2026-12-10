@@ -3,52 +3,29 @@ import { StatTile } from "@/components/ui/StatTile";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { BarChartCard } from "@/components/charts/BarChartCard";
 import { formatCurrency, formatDays, formatNumber, formatPercent } from "@/lib/format";
-import type { ExecutiveSummaryRow, InvoiceRiskRow, Metrics } from "@/lib/types";
+import type { ExecutiveSummaryRow, Metrics, PortfolioSummary } from "@/lib/types";
 
 interface Props {
-  summary: ExecutiveSummaryRow[];
-  riskRows: InvoiceRiskRow[];
+  portfolio: PortfolioSummary;
+  counties: ExecutiveSummaryRow[];
   metrics: Metrics;
 }
 
-export function ExecutiveSummaryTab({ summary, riskRows, metrics }: Props) {
-  const promptPayDays = 30;
-  const transactions = riskRows.length;
-  const avgLag =
-    riskRows.reduce((sum, r) => sum + r["Processing Lag (d)"], 0) / (transactions || 1);
-  const avgRisk =
-    riskRows.reduce((sum, r) => sum + r["Risk Percentile"], 0) / (transactions || 1);
-  const totalObligation = riskRows.reduce((sum, r) => sum + r["Obligation ($)"], 0);
-  const totalPenalty = riskRows.reduce((sum, r) => sum + r["Estimated Penalty"], 0);
-  const overdueRows = riskRows.filter((r) => r["Processing Lag (d)"] > promptPayDays);
-  const onTimeRate = transactions ? (transactions - overdueRows.length) / transactions : 0;
-  const outstandingFor = (row: InvoiceRiskRow) =>
-    Math.max(row["Obligation ($)"] - row["Outlay ($)"], 0);
-  const pendingRows = riskRows.filter((r) => outstandingFor(r) > 0.005);
-  const outstandingBalance = pendingRows.reduce((sum, r) => sum + outstandingFor(r), 0);
-  const overdueOutstanding = overdueRows.reduce((sum, r) => sum + outstandingFor(r), 0);
-  const aging = [
-    {
-      label: "0–30 days",
-      value: riskRows.filter((r) => r["Processing Lag (d)"] <= 30).length,
-    },
-    {
-      label: "31–60 days",
-      value: riskRows.filter(
-        (r) => r["Processing Lag (d)"] > 30 && r["Processing Lag (d)"] <= 60
-      ).length,
-    },
-    {
-      label: "61–90 days",
-      value: riskRows.filter(
-        (r) => r["Processing Lag (d)"] > 60 && r["Processing Lag (d)"] <= 90
-      ).length,
-    },
-    {
-      label: "90+ days",
-      value: riskRows.filter((r) => r["Processing Lag (d)"] > 90).length,
-    },
-  ];
+export function ExecutiveSummaryTab({ portfolio, counties: summary, metrics }: Props) {
+  const {
+    prompt_pay_days: promptPayDays,
+    transactions,
+    on_time_rate: onTimeRate,
+    overdue_payments: overduePayments,
+    overdue_outstanding: overdueOutstanding,
+    pending_payments: pendingPayments,
+    outstanding_balance: outstandingBalance,
+    avg_lag: avgLag,
+    avg_risk_percentile: avgRisk,
+    total_obligation: totalObligation,
+    total_penalty: totalPenalty,
+    aging,
+  } = portfolio;
 
   const columns: DataTableColumn<ExecutiveSummaryRow>[] = [
     { key: "County", header: "County", render: (r) => r.County },
@@ -97,16 +74,16 @@ export function ExecutiveSummaryTab({ summary, riskRows, metrics }: Props) {
         />
         <StatTile
           label="Overdue payments"
-          value={formatNumber(overdueRows.length)}
+          value={formatNumber(overduePayments)}
           sublabel={`${formatCurrency(overdueOutstanding)} still outstanding`}
-          tone={overdueRows.length > 0 ? "critical" : "good"}
+          tone={overduePayments > 0 ? "critical" : "good"}
           icon={<FileWarning size={16} />}
         />
         <StatTile
           label="Pending payments"
-          value={formatNumber(pendingRows.length)}
+          value={formatNumber(pendingPayments)}
           sublabel={`${formatCurrency(outstandingBalance)} obligation not outlayed`}
-          tone={pendingRows.length > 0 ? "warning" : "good"}
+          tone={pendingPayments > 0 ? "warning" : "good"}
           icon={<Banknote size={16} />}
         />
         <StatTile label="Average lag" value={formatDays(avgLag)} icon={<Clock size={16} />} />

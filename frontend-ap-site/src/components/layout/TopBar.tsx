@@ -4,7 +4,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import clsx from "clsx";
 import { Landmark, LogOut } from "lucide-react";
-import { clearWorkbook } from "@/lib/workbook-store";
 import { ROLE_LABELS, type Me } from "@/lib/types";
 
 export function TopBar({ me }: { me: Me | null }) {
@@ -13,7 +12,7 @@ export function TopBar({ me }: { me: Me | null }) {
   const links = me
     ? [
         { href: "/dashboard", label: "Dashboard", show: true },
-        { href: "/upload", label: "Upload data", show: me.permissions.upload_data },
+        { href: "/upload", label: "Data uploads", show: me.permissions.upload_data },
         { href: "/users", label: "Users", show: me.permissions.manage_users },
       ].filter((l) => l.show)
     : [];
@@ -64,7 +63,6 @@ export function TopBar({ me }: { me: Me | null }) {
                 session cookie and ends the Auth0 session. */}
             <a
               href="/auth/logout"
-              onClick={() => clearWorkbook()}
               className="inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-text-secondary hover:bg-surface-sunken"
             >
               <LogOut size={14} />

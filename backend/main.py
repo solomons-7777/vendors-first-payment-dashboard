@@ -18,13 +18,13 @@ import uuid
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from backend.routers import analytics, identity
+from backend.routers import identity, uploads
 
 log = logging.getLogger("backend")
 
 app = FastAPI(title="Vendors First AP Analytics API")
 app.include_router(identity.router)
-app.include_router(analytics.router)
+app.include_router(uploads.router)
 
 
 @app.exception_handler(Exception)

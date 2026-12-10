@@ -37,50 +37,12 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import train_test_split
 from sklearn.metrics import accuracy_score, roc_auc_score
 
-RAW_COLUMNS = [
-    "County",
-    "Recipient",
-    "Awarding_Agency",
-    "CFDA_Program",
-    "Obligation",
-    "Outlay",
-    "Pct_Outlayed",
-    "Processing_Lag",
-    "Risk_Index",
-    "Risk_Percentile",
-    "Risk_Tier",
-]
+PROMPT_PAY_DAYS = 30
+COST_OF_CAPITAL = 0.12
 
 
 class PipelineError(ValueError):
-    """Raised when the uploaded workbook doesn't match the expected schema."""
-
-
-def load_raw_sheet(file_like) -> pd.DataFrame:
-    """Read the raw 'Invoice Risk Rankings' sheet the same way Week2.py did."""
-    df = pd.read_excel(file_like, sheet_name="Invoice Risk Rankings", header=1)
-    df.columns = df.columns.astype(str).str.strip()
-    df = df.dropna(how="all")
-
-    if len(df.columns) < len(RAW_COLUMNS):
-        raise PipelineError(
-            f"Expected {len(RAW_COLUMNS)} columns on the 'Invoice Risk Rankings' "
-            f"sheet, found {len(df.columns)}. Check the file matches the "
-            f"Invoice_Late_Payment_Analysis template."
-        )
-
-    df.columns = RAW_COLUMNS + list(df.columns[len(RAW_COLUMNS):])
-    df = df.dropna(subset=["County", "Recipient", "Awarding_Agency", "CFDA_Program"])
-
-    numeric_cols = [
-        "Obligation", "Outlay", "Pct_Outlayed",
-        "Processing_Lag", "Risk_Index", "Risk_Percentile",
-    ]
-    for col in numeric_cols:
-        df[col] = pd.to_numeric(df[col], errors="coerce")
-    df[numeric_cols] = df[numeric_cols].fillna(df[numeric_cols].median())
-
-    return df
+    """Raised when the data cannot support the risk model."""
 
 
 def run_risk_model(risk_df: pd.DataFrame) -> dict:
@@ -129,11 +91,12 @@ def run_risk_model(risk_df: pd.DataFrame) -> dict:
     return {"risk_df": risk_df, "importance_df": importance_df, "metrics": metrics}
 
 
-def build_dashboard_workbook(file_like) -> dict:
+def build_dashboard_workbook(raw_df: pd.DataFrame) -> dict:
     """
-    Full pipeline: raw upload -> Week2 modeling -> the sheets the dashboard
-    renders. This is the "run the existing Python analytics engine and
-    populate the dashboard" step from the SRS.
+    Full pipeline: validated rows -> Week2 modeling -> the sheets the
+    dashboard renders. raw_df comes from analytics.template.validate_workbook,
+    which has already matched columns by name and checked every value, so
+    nothing here guesses at missing or malformed data.
 
     The first four keys are the sheet names Week3.py read, in the shapes it
     expected. "Program Risk" and "Vendor Targeting" are Week2 rollups that
@@ -141,14 +104,12 @@ def build_dashboard_workbook(file_like) -> dict:
     Risk" keeps its Week3 name but holds agency rows only -- the program
     rows live under "Program Risk".
     """
-    raw_df = load_raw_sheet(file_like)
     result = run_risk_model(raw_df)
     risk_df = result["risk_df"]
     importance_df = result["importance_df"]
 
-    cost_of_capital = 0.12
     risk_df["Estimated_Penalty"] = (
-        risk_df["Obligation"] * (cost_of_capital / 365) * risk_df["Processing_Lag"]
+        risk_df["Obligation"] * (COST_OF_CAPITAL / 365) * risk_df["Processing_Lag"]
     )
 
     # ---- "Invoice Risk Rankings" sheet: rename to the labels the dashboard uses
@@ -221,11 +182,64 @@ def build_dashboard_workbook(file_like) -> dict:
     ).reset_index()
 
     return {
+        "Portfolio Summary": portfolio_summary(risk_sheet),
         "Executive Summary": county_dashboard,
         "Invoice Risk Rankings": risk_sheet,
         "Feature Importance": importance_df,
         "Agency & Program Risk": agency_dashboard,
         "Program Risk": program_dashboard,
         "Vendor Targeting": vendor_dashboard,
+        "Vendor Impact": vendor_impact(risk_sheet),
         "_metrics": result["metrics"],
     }
+
+
+# Summary-level results. Executives see these instead of transaction rows,
+# so they are computed here rather than in the browser.
+
+def _outstanding(risk_sheet: pd.DataFrame) -> pd.Series:
+    return (risk_sheet["Obligation ($)"] - risk_sheet["Outlay ($)"]).clip(lower=0)
+
+
+def portfolio_summary(risk_sheet: pd.DataFrame) -> dict:
+    lag = risk_sheet["Processing Lag (d)"]
+    outstanding = _outstanding(risk_sheet)
+    overdue = lag > PROMPT_PAY_DAYS
+    pending = outstanding > 0.005
+    count = len(risk_sheet)
+    return {
+        "prompt_pay_days": PROMPT_PAY_DAYS,
+        "transactions": count,
+        "on_time_rate": float((count - overdue.sum()) / count) if count else 0.0,
+        "overdue_payments": int(overdue.sum()),
+        "overdue_outstanding": float(outstanding[overdue].sum()),
+        "pending_payments": int(pending.sum()),
+        "outstanding_balance": float(outstanding[pending].sum()),
+        "avg_lag": float(lag.mean()),
+        "avg_risk_percentile": float(risk_sheet["Risk Percentile"].mean()),
+        "total_obligation": float(risk_sheet["Obligation ($)"].sum()),
+        "total_penalty": float(risk_sheet["Estimated Penalty"].sum()),
+        "aging": [
+            {"label": "0–30 days", "value": int((lag <= 30).sum())},
+            {"label": "31–60 days", "value": int(((lag > 30) & (lag <= 60)).sum())},
+            {"label": "61–90 days", "value": int(((lag > 60) & (lag <= 90)).sum())},
+            {"label": "90+ days", "value": int((lag > 90).sum())},
+        ],
+    }
+
+
+def vendor_impact(risk_sheet: pd.DataFrame) -> pd.DataFrame:
+    frame = risk_sheet.assign(
+        _overdue=(risk_sheet["Processing Lag (d)"] > PROMPT_PAY_DAYS).astype(int),
+        _outstanding=_outstanding(risk_sheet),
+    )
+    impact = frame.groupby("Recipient").agg(
+        Payments=("Recipient", "size"),
+        Overdue=("_overdue", "sum"),
+        Outstanding_Balance=("_outstanding", "sum"),
+        Total_Obligation=("Obligation ($)", "sum"),
+        Avg_Lag=("Processing Lag (d)", "mean"),
+        Max_Lag=("Processing Lag (d)", "max"),
+    )
+    impact["Overdue_Rate"] = impact["Overdue"] / impact["Payments"]
+    return impact.sort_values("Outstanding_Balance", ascending=False).reset_index()

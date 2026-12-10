@@ -45,6 +45,7 @@ from backend.db import get_admin_engine  # noqa: E402
 from backend.idp import IdentityProviderError, get_identity_admin  # noqa: E402
 from backend.main import app  # noqa: E402
 from backend.models import Jurisdiction, UserMembership  # noqa: E402
+from backend.storage import LocalFileStorage, get_storage  # noqa: E402
 
 ISSUER = "https://test-tenant.example.com/"
 AUDIENCE = "https://api.test.vendorsfirst"
@@ -118,7 +119,8 @@ def migrated_database():
 @pytest.fixture(autouse=True)
 def clean_tables():
     with get_admin_engine().begin() as conn:
-        conn.execute(text("TRUNCATE audit_events, user_memberships, jurisdictions RESTART IDENTITY CASCADE"))
+        conn.execute(text(
+            "TRUNCATE uploads, audit_events, user_memberships, jurisdictions RESTART IDENTITY CASCADE"))
     yield
 
 
@@ -135,9 +137,15 @@ def idp():
 
 
 @pytest.fixture
-def client(idp):
+def storage(tmp_path):
+    return LocalFileStorage(tmp_path / "storage")
+
+
+@pytest.fixture
+def client(idp, storage):
     app.dependency_overrides[get_token_verifier] = lambda: LocalVerifier()
     app.dependency_overrides[get_identity_admin] = lambda: idp
+    app.dependency_overrides[get_storage] = lambda: storage
     with TestClient(app, raise_server_exceptions=False) as c:
         yield c
     app.dependency_overrides.clear()

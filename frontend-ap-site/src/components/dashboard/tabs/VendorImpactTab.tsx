@@ -4,11 +4,11 @@ import { useMemo, useState } from "react";
 import { BarChartCard } from "@/components/charts/BarChartCard";
 import { DataTable, type DataTableColumn } from "@/components/ui/DataTable";
 import { formatCurrency, formatDays, formatNumber, formatPercent } from "@/lib/format";
-import type { InvoiceRiskRow } from "@/lib/types";
+import type { VendorImpactRow } from "@/lib/types";
 
 type SortKey = "outstanding" | "overdue" | "lag" | "obligation";
 
-interface VendorImpactRow {
+interface VendorRow {
   recipient: string;
   transactions: number;
   overduePayments: number;
@@ -19,51 +19,25 @@ interface VendorImpactRow {
   maxLag: number;
 }
 
-interface VendorAccumulator extends VendorImpactRow {
-  totalLag: number;
-}
-
 const controlClass =
   "w-full rounded-md border border-border-strong bg-surface px-3 py-2 text-sm text-text-primary";
 
-export function VendorImpactTab({ rows }: { rows: InvoiceRiskRow[] }) {
+export function VendorImpactTab({ rows }: { rows: VendorImpactRow[] }) {
   const [query, setQuery] = useState("");
   const [sortBy, setSortBy] = useState<SortKey>("outstanding");
 
-  const vendors = useMemo<VendorImpactRow[]>(() => {
-    const grouped = new Map<string, VendorAccumulator>();
-
-    for (const row of rows) {
-      const current = grouped.get(row.Recipient) ?? {
-        recipient: row.Recipient,
-        transactions: 0,
-        overduePayments: 0,
-        overdueRate: 0,
-        outstandingBalance: 0,
-        totalObligation: 0,
-        avgLag: 0,
-        maxLag: 0,
-        totalLag: 0,
-      };
-      const lag = row["Processing Lag (d)"];
-      current.transactions += 1;
-      current.overduePayments += lag > 30 ? 1 : 0;
-      current.outstandingBalance += Math.max(
-        row["Obligation ($)"] - row["Outlay ($)"],
-        0
-      );
-      current.totalObligation += row["Obligation ($)"];
-      current.totalLag += lag;
-      current.maxLag = Math.max(current.maxLag, lag);
-      grouped.set(row.Recipient, current);
-    }
-
+  const vendors = useMemo<VendorRow[]>(() => {
     const needle = query.trim().toLowerCase();
-    return Array.from(grouped.values())
+    return rows
       .map((row) => ({
-        ...row,
-        avgLag: row.totalLag / row.transactions,
-        overdueRate: row.overduePayments / row.transactions,
+        recipient: row.Recipient,
+        transactions: row.Payments,
+        overduePayments: row.Overdue,
+        overdueRate: row.Overdue_Rate,
+        outstandingBalance: row.Outstanding_Balance,
+        totalObligation: row.Total_Obligation,
+        avgLag: row.Avg_Lag,
+        maxLag: row.Max_Lag,
       }))
       .filter((row) => !needle || row.recipient.toLowerCase().includes(needle))
       .sort((a, b) => {
@@ -74,7 +48,7 @@ export function VendorImpactTab({ rows }: { rows: InvoiceRiskRow[] }) {
       });
   }, [query, rows, sortBy]);
 
-  const columns: DataTableColumn<VendorImpactRow>[] = [
+  const columns: DataTableColumn<VendorRow>[] = [
     { key: "recipient", header: "Vendor", render: (row) => row.recipient },
     {
       key: "transactions",

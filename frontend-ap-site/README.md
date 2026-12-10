@@ -20,6 +20,8 @@ Where things are:
 | `src/app/api/[...path]/route.ts` | Same-origin proxy to FastAPI; attaches the access token server-side |
 | `src/lib/api.ts` | Browser-side API calls (always same-origin `/api/*`) |
 | `src/components/layout/PageShell.tsx` | Loads the signed-in user and hides pages the role cannot use |
+| `src/app/upload/page.tsx` | Data uploads: requirements, template, upload results, history |
+| `src/components/dashboard/DashboardView.tsx` | Loads the current (or a reopened) dataset from `/api/dashboard` |
 | `src/app/users/page.tsx` | Administrator user management |
 
 Hiding a page or button is a convenience only. The backend enforces every

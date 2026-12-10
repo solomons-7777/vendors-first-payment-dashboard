@@ -332,8 +332,7 @@ function InvitationLink({ email, url, onDismiss }: { email: string; url: string;
       <CardBody className="flex flex-col gap-3">
         <p className="text-sm text-text-secondary">
           Send this single-use link to <span className="font-medium">{email}</span>. They
-          choose a password, then set up multi-factor authentication at first sign-in.
-          The link is shown only now; use <span className="font-medium">New link</span>{" "}
+          open it, choose a password, and then sign in. The link is shown only now; use <span className="font-medium">New link</span>{" "}
           if it is lost.
         </p>
         <div className="flex gap-2">

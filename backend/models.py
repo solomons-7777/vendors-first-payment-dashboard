@@ -154,3 +154,56 @@ class AuditEvent(Base):
     ip_address: Mapped[str | None] = mapped_column(INET)
     user_agent: Mapped[str | None] = mapped_column(Text)
     details: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+
+
+class UploadStatus(str, enum.Enum):
+    VALIDATING = "validating"
+    REJECTED = "rejected"  # validation found a blocking problem; nothing imported
+    PROCESSING = "processing"
+    COMPLETED = "completed"
+    FAILED = "failed"  # unexpected technical error; see failure_reference
+
+
+class Upload(Base):
+    """One uploaded workbook and what became of it. The files themselves
+    live in private storage (backend/storage.py) under the keys below."""
+
+    __tablename__ = "uploads"
+    __table_args__ = (
+        CheckConstraint(_check_in("status", UploadStatus), name="ck_uploads_status"),
+        Index("ix_uploads_jurisdiction_created", "jurisdiction_id", "created_at"),
+        Index("ix_uploads_jurisdiction_hash", "jurisdiction_id", "file_hash"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    jurisdiction_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("jurisdictions.id"), nullable=False
+    )
+    uploaded_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("user_memberships.id"), nullable=False
+    )
+    file_name: Mapped[str] = mapped_column(Text, nullable=False)
+    size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    file_hash: Mapped[str] = mapped_column(String(64), nullable=False)  # SHA-256, hex
+    template_version: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    storage_key: Mapped[str] = mapped_column(Text, nullable=False)
+    error_report_key: Mapped[str | None] = mapped_column(Text)
+    result_key: Mapped[str | None] = mapped_column(Text)
+    total_rows: Mapped[int | None] = mapped_column()
+    successful_rows: Mapped[int | None] = mapped_column()
+    failed_rows: Mapped[int | None] = mapped_column()
+    error_count: Mapped[int] = mapped_column(nullable=False, server_default=text("0"))
+    warning_count: Mapped[int] = mapped_column(nullable=False, server_default=text("0"))
+    # The first few problems, shown on the page without downloading the report.
+    issue_preview: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+    failure_reference: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    # When processing ended, whatever the outcome.
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    archived_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("user_memberships.id")
+    )

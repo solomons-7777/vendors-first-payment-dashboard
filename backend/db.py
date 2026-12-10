@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
+from contextlib import contextmanager
 from functools import lru_cache
 
 from sqlalchemy import Engine, create_engine, text
@@ -66,3 +67,17 @@ def set_jurisdiction(session: Session, jurisdiction_id: uuid.UUID) -> None:
         text("SELECT set_config('app.jurisdiction_id', :v, true)"),
         {"v": str(jurisdiction_id)},
     )
+
+
+@contextmanager
+def tenant_transaction(jurisdiction_id: uuid.UUID) -> Iterator[Session]:
+    """A separate, short transaction in one jurisdiction's context. For work
+    that must commit on its own while a request is still running, such as
+    each step of an upload, so a later failure cannot erase the record."""
+    session = new_session()
+    try:
+        with session.begin():
+            set_jurisdiction(session, jurisdiction_id)
+            yield session
+    finally:
+        session.close()

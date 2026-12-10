@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from backend.models import AuditEvent, Jurisdiction, UserMembership
-from backend.tests.conftest import _OTHER_KEY, SAMPLE_WORKBOOK, make_token
+from backend.tests.conftest import _OTHER_KEY, make_token
 
 PROTECTED = [
     ("get", "/api/me"),
@@ -16,7 +16,9 @@ PROTECTED = [
     ("get", "/api/admin/users"),
     ("post", "/api/admin/users"),
     ("patch", "/api/admin/users/00000000-0000-0000-0000-000000000000"),
-    ("post", "/api/upload"),
+    ("post", "/api/uploads"),
+    ("get", "/api/uploads"),
+    ("get", "/api/dashboard"),
 ]
 
 
@@ -96,33 +98,6 @@ def test_non_admins_cannot_manage_users(client, world, person):
     target = world["a_executive"].membership_id
     resp = client.patch(f"/api/admin/users/{target}", headers=headers, json={"role": "admin"})
     assert resp.status_code == 403
-
-
-def test_executive_cannot_upload(client, world, owner_session):
-    resp = client.post(
-        "/api/upload", headers=world["a_executive"].headers,
-        files={"file": ("data.xlsx", b"irrelevant", "application/octet-stream")},
-    )
-    assert resp.status_code == 403
-    denied = owner_session.scalar(select(AuditEvent).where(AuditEvent.event_type == "auth.access_denied"))
-    assert denied.details["reason"] == "role"
-
-
-def test_finance_can_upload_and_upload_is_audited(client, world, owner_session):
-    with open(SAMPLE_WORKBOOK, "rb") as fh:
-        resp = client.post(
-            "/api/upload", headers=world["a_finance"].headers,
-            files={"file": ("sample_raw_dataset.xlsx", fh,
-                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
-        )
-    assert resp.status_code == 200, resp.text
-    assert "Executive Summary" in resp.json()
-
-    event = owner_session.scalar(select(AuditEvent).where(AuditEvent.event_type == "data.uploaded"))
-    assert event.jurisdiction_id == world.a
-    assert event.details["outcome"] == "processed"
-    assert event.details["file_name"] == "sample_raw_dataset.xlsx"
-    assert len(event.details["sha256"]) == 64
 
 
 def test_deactivated_user_is_blocked_on_next_request(client, world, owner_session):

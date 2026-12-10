@@ -33,8 +33,44 @@ this README for those.
   confirms it, and invites its first Administrator with `backend/cli.py`. That
   Administrator invites everyone else from the **Users** page. The system
   refuses to deactivate or downgrade the last active Administrator.
-* **Audit:** sign-ins, refusals, invitations, role changes, deactivations, and
-  uploads are recorded in `audit_events` (append-only for the API).
+* **Audit:** sign-ins, refusals, invitations, role changes, deactivations,
+  uploads, file downloads, and archiving are recorded in `audit_events`
+  (append-only for the API).
+
+## How uploads work
+
+* **One template.** The "Invoice Risk Rankings" sheet with the 11 columns in
+  `analytics/template.py` (download it from the **Data uploads** page). Columns
+  are matched **by name**, in any order; all 11 are required and every cell
+  must be filled in. `.xlsx` only, up to 10 MB, 20 to 50,000 rows.
+* **All or nothing.** The whole file is checked first: file type (the actual
+  bytes, not only the extension), macros, column names, blank cells, numbers,
+  ranges (lag not negative, risk index and percentile 0 to 1, tier
+  Low/Medium/High), and whether the model can use the data. Every problem is
+  collected. Any error rejects the file and nothing is imported; the user sees
+  the first problems ("Row 18: Processing Lag (d) is not a valid number.") and
+  can download the full list as a CSV. Unknown columns and identical rows are
+  warnings only (real federal data has legitimate repeats and no transaction ID).
+* **Statuses:** Validating → Rejected, or Processing → Completed / Failed.
+  Failed means an unexpected error; the user gets a support reference and the
+  trace goes to the server log under it. Processing runs inside the upload
+  request (a few seconds for the sample); move it to a background job if pilot
+  files time out.
+* **Storage.** The `uploads` table (row-level security, like every tenant
+  table) holds the state, counts, SHA-256, and storage keys. Files are kept
+  under `jurisdictions/{jurisdiction_id}/uploads/{upload_id}/`: the original
+  workbook, the problem report, and the dashboard result as versioned JSON
+  (`backend/storage.py`). Locally that is `storage.nosync/` in the repository;
+  in the cloud it should be a private, encrypted bucket behind the same
+  interface. Files are only served through authenticated endpoints.
+* **Dashboard.** Every role sees the jurisdiction's most recent completed,
+  non-archived upload. Executives receive summary results only: the backend
+  leaves transaction rows out of their response, not just the page. Uploaders
+  can reopen any earlier completed result from the history, and uploading the
+  same file twice is flagged.
+* **History.** Administrators can archive an upload (for example a bad
+  dataset); the dashboard falls back to the previous completed one. Nothing is
+  deleted: the record, files, and audit trail stay.
 
 ## Run it locally
 
@@ -68,14 +104,16 @@ Then create your jurisdiction and first Administrator:
 ```
 
 Open the printed invitation link, set a password, and sign in at
-http://localhost:3000. Upload `data/sample_raw_dataset.xlsx` to see the
-dashboard.
+http://localhost:3000. On **Data uploads**, upload
+`data/sample_raw_dataset.xlsx` to see the dashboard.
 
 > **iCloud note:** if the project lives in an iCloud-synced folder (Desktop or
 > Documents with "Desktop & Documents Folders" on), macOS may offload
-> `node_modules` and `.venv`, which makes everything very slow. Keep the
-> project outside iCloud, or name the virtualenv folder `.venv.nosync` and
-> symlink `.venv` to it.
+> `node_modules`, `.venv`, and `frontend-ap-site/.next`, which makes builds and
+> tests hang. Keep the project outside iCloud, or put the folders in `*.nosync`
+> directories (iCloud skips those) and symlink to them, e.g.
+> `mv node_modules node_modules.nosync && ln -s node_modules.nosync node_modules`.
+> Uploaded files already go to `storage.nosync/`.
 
 ## Tests
 
@@ -87,7 +125,9 @@ The tests use the `vendors_first_test` database (they recreate its tables)
 and locally signed tokens, so they need PostgreSQL but not Auth0. They cover
 401 vs 403, all three roles across two jurisdictions, cross-jurisdiction
 attempts through the API and directly against row-level security,
-invitations, deactivation, and the last-Administrator rule.
+invitations, deactivation, the last-Administrator rule, every validation
+rule, and the upload lifecycle (rejections import nothing, files and results
+stay inside their jurisdiction, Executives get no transaction rows).
 
 ## Deploying
 
@@ -101,6 +141,10 @@ Everything is configured through environment variables (`backend/.env.example`,
   `alembic upgrade head` as the owner.
 * Secrets (database URLs, Auth0 client secrets, `AUTH0_SECRET`) in the host's
   secret store, never in the repository.
+* Private object storage for uploads (for example S3 with public access
+  blocked and default KMS encryption) implementing `FileStorage` in
+  `backend/storage.py`. Only the local-disk implementation exists today.
+* A request-size limit of at least 10 MB on the Next.js and backend hosts.
 * The backend reachable only from the Next.js server, not from the internet.
 * Auth0 callback and logout URLs updated to the deployed domain.
 
@@ -162,9 +206,8 @@ Where the port deviates from Week2, and why:
 * **Data**: `data/sample_raw_dataset.xlsx` is synthetic (random values), not
   the interns' real `Invoice_Late_Payment_Analysis_REAL.xlsx` (shared via
   OneDrive links in Tayveon's email, not as an attachment, so it isn't in this
-  repo). Swap in the real file to validate against actual numbers - columns
-  must appear in the same **order** as `analytics/pipeline.RAW_COLUMNS`, since
-  the loader maps them positionally.
+  repo). Upload the real file to validate against actual numbers; it passes
+  the template checks (29 identical rows are reported as warnings).
 
   The sample file is built by `data/generate_sample_dataset.py`, which makes
   processing lag genuinely depend on agency, county, program, award size, and
@@ -187,10 +230,12 @@ Where the port deviates from Week2, and why:
   it. The RandomForest currently drives Feature Importance, the agency and
   program rollups, and Vendor Targeting - not the headline risk table. Worth
   deciding which number the dashboard should rank on.
-* **Uploads are matched by column position, not name.** `load_raw_sheet`
-  checks the column count and then renames by order, so a file with the right
-  number of columns in a different order is silently mislabeled rather than
-  rejected. Fixed by the next phase (Data Upload and Management proposal),
-  which also stores uploads per jurisdiction. Until then, upload results live
-  only in the uploader's browser tab, so Executives see an empty dashboard.
+* **Uploads (first release limits):**
+  * A default retention period must be approved before real pilot data is
+    stored; nothing is deleted automatically yet.
+  * Processing is synchronous. If the server stops mid-upload, the record
+    stays in Validating or Processing; there is no automatic cleanup yet.
+  * Deferred per the proposal: CSV, more templates, column mapping, partial
+    imports, scheduled uploads, ERP integration, and email notifications.
+  * Uploads cannot be un-archived from the UI.
 * **Report export**: SRS marks this optional; not built.
