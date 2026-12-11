@@ -1,5 +1,13 @@
 # Handoff
 
+> **Partly out of date (November 2026).** This was written for the Streamlit
+> build (`app.py`, `analytics/auth.py`), which has since been removed in favour
+> of the Next.js + FastAPI stack with Auth0 sign-in and per-jurisdiction access
+> control. For how to run, test, and deploy the current code, use
+> [README.md](README.md) and [docs/auth0-setup.md](docs/auth0-setup.md). The
+> sections on transferring accounts, `pipeline.py`, and the model traps still
+> apply; anything about Streamlit, the demo login, or `secrets.toml` does not.
+
 Written for whoever picks this up next. Assume you cannot reach me. This
 document repeats what is elsewhere in the repo rather than pointing at it, so
 it works on its own.

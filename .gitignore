@@ -4,3 +4,11 @@ __pycache__/
 venv/
 .streamlit/secrets.toml
 .DS_Store
+
+# Local environment and secrets
+.env
+backend/.env
+.venv
+*.nosync/
+*.icloud-old/
+.pytest_cache/
