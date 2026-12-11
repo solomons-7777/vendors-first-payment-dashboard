@@ -203,7 +203,7 @@ Where the port deviates from Week2, and why:
   * After deactivation, the user's portal cookie remains until it expires,
     but every API call is refused immediately and Auth0 blocks new sign-ins.
   * No audit search screen yet; query `audit_events` directly.
-* **Data**: `data/sample_raw_dataset.xlsx` is synthetic (random values), not
+* **Data**: `data/sample_raw_dataset.xlsx` is synthetic (invented values), not
   the interns' real `Invoice_Late_Payment_Analysis_REAL.xlsx` (shared via
   OneDrive links in Tayveon's email, not as an attachment, so it isn't in this
   repo). Upload the real file to validate against actual numbers; it passes
